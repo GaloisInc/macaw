@@ -153,7 +153,7 @@ tryDisassembleBlock :: DecodeMode
 tryDisassembleBlock dmode lookupSemantics nonceGen startAddr regState maxSize = do
   let gs0 = SG.initGenState nonceGen startAddr regState
   let startOffset = MM.segoffOffset startAddr
-  (nextPCOffset, block) <- disassembleBlock dmode lookupSemantics gs0 startAddr 0 (startOffset + fromIntegral maxSize)
+  (nextPCOffset, block) <- disassembleBlock dmode lookupSemantics gs0 startAddr 0 (fromIntegral maxSize)
   unless (nextPCOffset > startOffset) $ do
     let reason = InvalidNextPC (MM.absoluteAddr nextPCOffset) (MM.absoluteAddr startOffset)
     failAt gs0 0 startAddr reason
@@ -182,11 +182,13 @@ disassembleBlock :: forall ids s
                  -> MM.MemSegmentOff 32
                  -- ^ The current instruction pointer
                  -> MM.MemWord 32
-                 -- ^ The offset into the block of this instruction
+                 -- ^ The byte offset into the block of this instruction
                  -> MM.MemWord 32
-                 -- ^ The maximum offset into the bytestring that we should
-                 -- disassemble to; in principle, macaw can tell us to limit our
-                 -- search with this.
+                 -- ^ The maximum byte offset into the block that we should
+                 -- disassemble to.
+                 -- Typically this will be the number of bytes from
+                 -- the start of this block to the start of the next
+                 -- known block in memory.
                  -> DisM ids s (MM.MemWord 32, MCB.Block ARM.AArch32 ids)
 disassembleBlock dmode lookupSemantics gs curPCAddr blockOff maxOffset = do
   let seg = MM.segoffSegment curPCAddr
@@ -199,6 +201,8 @@ disassembleBlock dmode lookupSemantics gs curPCAddr blockOff maxOffset = do
       let nextPCOffset = off + bytesRead
           nextPC = MM.segmentOffAddr seg nextPCOffset
           nextPCVal :: MC.Value ARM.AArch32 ids (MT.BVType 32) = MC.RelocatableValue (MM.addrWidthRepr curPCAddr) nextPC
+          nextBlockOff :: MM.MemWord 32
+          nextBlockOff = blockOff + fromIntegral bytesRead
       -- Note: In ARM, the IP is incremented *after* an instruction
       -- executes; pass in the physical address of the instruction here.
       let ipVal = MC.BVValue (PN.knownNat @32) (fromIntegral (MM.addrOffset (MM.segoffAddr curPCAddr)))
@@ -222,6 +226,7 @@ disassembleBlock dmode lookupSemantics gs curPCAddr blockOff maxOffset = do
               case gs1 of
                 SG.UnfinishedPartialBlock preBlock ->
                   if | MC.CValue (MC.BoolCValue False) <- preBlock ^. (SG.pBlockState . MC.boundValue AR.branchTakenReg)
+                     , nextBlockOff < maxOffset
                      , Just nextPCSegAddr <- MM.incSegmentOff curPCAddr (fromIntegral bytesRead) -> do
                     -- If the branch taken flag is anything besides a
                     -- concrete False value, then we are at the end of a
@@ -234,7 +239,7 @@ disassembleBlock dmode lookupSemantics gs curPCAddr blockOff maxOffset = do
                                             , SG._blockStateSnapshot = preBlock' ^. SG.pBlockState
                                             , SG.appCache = SG.appCache gs
                                             }
-                      disassembleBlock dmode lookupSemantics gs2 nextPCSegAddr (blockOff + fromIntegral bytesRead) maxOffset
+                      disassembleBlock dmode lookupSemantics gs2 nextPCSegAddr nextBlockOff maxOffset
                      -- Otherwise, we are still at the end of a block.
                      | otherwise -> return (nextPCOffset, SG.finishBlock' preBlock MCB.FetchAndExecute)
                 SG.FinishedPartialBlock b -> return (nextPCOffset, b)
