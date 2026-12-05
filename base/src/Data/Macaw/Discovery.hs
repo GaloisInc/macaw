@@ -1001,12 +1001,9 @@ resolveFuns disOpts info = seq info $ withArchConstraints (archInfo info) $ do
     Just ((addr, rsn), _) -> do
       when (logAtAnalyzeFunction disOpts) $ do
         incCompLog (ReportAnalyzeFunction addr)
-      if Map.member addr (info^.funInfo) then
-        resolveFuns disOpts info
-       else do
-        (info', Some f) <- liftIncComp id $ discoverFunction disOpts addr rsn info []
-        incCompLog $ ReportAnalyzeFunctionDone f
-        resolveFuns disOpts info'
+      (info', Some f) <- liftIncComp id $ discoverFunction disOpts addr rsn info []
+      incCompLog $ ReportAnalyzeFunctionDone f
+      resolveFuns disOpts info'
 
 ------------------------------------------------------------------------
 -- Top-level discovery
