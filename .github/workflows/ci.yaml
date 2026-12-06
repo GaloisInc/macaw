@@ -3,6 +3,10 @@
 name: CI
 on:
   push:
+    branches:
+    - main
+  pull_request:
+  workflow_dispatch:
 
 # The CACHE_VERSION can be updated to force the use of a new cache if
 # the current cache contents become corrupted/invalid.  This can
