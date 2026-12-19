@@ -210,6 +210,9 @@ rewriteApp app = do
   rwctxConstraints ctx $ do
    case app of
 
+    BVConcat u v (BVValue _ x) (BVValue _ y) -> do
+      pure $ BVValue (addNat u v) $ (x `shiftL` fromInteger (intValue v)) + y
+
     Trunc (BVValue _ x) w -> do
       pure $ BVValue w $ toUnsigned w x
 
