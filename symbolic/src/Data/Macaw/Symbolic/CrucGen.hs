@@ -1111,6 +1111,11 @@ appToCrucible app = do
       appAtom (C.VectorSetEntry crucEltType crucVec crucIdx crucVal)
 
     -- Extension operations
+    M.BVConcat u v x y -> do
+      x' <- v2c' u x
+      y' <- v2c' v y
+      appBVAtom (addNat u v) (C.BVConcat u v x' y')
+
     M.Trunc x w -> do
       let wx = M.typeWidth x
       LeqProof <- return (addLemma w wx)
