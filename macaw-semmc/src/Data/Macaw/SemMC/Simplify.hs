@@ -11,7 +11,7 @@ module Data.Macaw.SemMC.Simplify (
 
 import           Data.Bits
 import           Data.Parameterized.Classes
-import           Data.Parameterized.NatRepr ( NatRepr, toSigned, toUnsigned )
+import           Data.Parameterized.NatRepr ( NatRepr, addNat, intValue, toSigned, toUnsigned )
 import           Data.Macaw.CFG
 import qualified Data.Macaw.Memory as MM
 import           Data.Macaw.Types ( BVType, BoolType, TypeRepr )
@@ -97,6 +97,9 @@ simplifyApp a =
     BVMul rep _ (BVValue _ 0)         -> Just (BVValue rep 0)
     BVMul rep (BVValue _ 0) _         -> Just (BVValue rep 0)
     BVMul rep l r                     -> binopbv (*) rep l r
+    BVConcat u v (BVValue _ x) (BVValue _ y)
+                                      -> let sh = fromIntegral (intValue v) in
+                                         Just (BVValue (addNat u v) (x `shiftL` sh + y))
     SExt (BVValue u n) sz             -> Just (BVValue sz (toUnsigned sz (toSigned u n)))
     UExt (BVValue _ n) sz             -> Just (mkLit sz n)
     UExt (RelocatableValue _arep addr) sz -> do
