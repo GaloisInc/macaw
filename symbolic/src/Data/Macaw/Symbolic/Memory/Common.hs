@@ -212,7 +212,7 @@ mkGlobalPointerValidityPredCommon tbl sym puse accessSize mcond ptr = do
         -- Add the condition from a conditional memory operation.
         WI.itePred sym (maybe (WI.truePred sym) CS.regValue mcond) rangeValid (WI.truePred sym)
 
-  case WI.asNat ptrBase of
+  case WI.asInteger ptrBase of
     Just 0 -> do
       p <- mkPred ptrOff
       p' <- ?processMacawAssert sym p (UnmappedGlobalMemoryAccess ptrVal)
@@ -225,8 +225,8 @@ mkGlobalPointerValidityPredCommon tbl sym puse accessSize mcond ptr = do
       -- In this case, we don't know for sure if the block id is 0, but it could
       -- be (it is symbolic).  The assertion has to be conditioned on the equality.
       p <- mkPred ptrOff
-      zeroNat <- WI.natLit sym 0
-      isZeroBase <- WI.natEq sym zeroNat ptrBase
+      zeroInt <- WI.intLit sym 0
+      isZeroBase <- WI.intEq sym zeroInt ptrBase
       p' <- WI.itePred sym isZeroBase p (WI.truePred sym)
       p'' <- ?processMacawAssert sym p' (UnmappedGlobalMemoryAccess ptrVal)
       let msg = printf "%s outside of static memory range (unknown BlockID): %s" (show (MS.pointerUseTag puse)) (show (WI.printSymExpr ptrOff))
@@ -250,7 +250,7 @@ mapRegionPointersCommon ::
   -> MS.GlobalMap sym CL.Mem w
 mapRegionPointersCommon ptr = MS.GlobalMap $ \bak mem regionNum offsetVal ->
   let sym = CB.backendGetSym bak in
-  case WI.asNat regionNum of
+  case WI.asInteger regionNum of
     Just 0 -> do
       let ?ptrWidth = WI.bvWidth offsetVal
       CL.doPtrAddOffset bak mem ptr offsetVal
@@ -274,8 +274,8 @@ mapRegionPointersCommon ptr = MS.GlobalMap $ \bak mem regionNum offsetVal ->
       --
       -- > ite (blockid == 0) (translate base) (leave alone)
       let ?ptrWidth = WI.bvWidth offsetVal
-      zeroNat <- WI.natLit sym 0
-      isZeroRegion <- WI.natEq sym zeroNat regionNum
+      zeroInt <- WI.intLit sym 0
+      isZeroRegion <- WI.intEq sym zeroInt regionNum
       -- The pointer mapped to global memory (if the region number is zero)
       globalPtr <- CL.doPtrAddOffset bak mem ptr offsetVal
       CL.muxLLVMPtr sym isZeroRegion globalPtr (CL.LLVMPointer regionNum offsetVal)

@@ -110,7 +110,7 @@ asBits :: LLVMPtr sym w -> RegValue sym (BVType w)
 asBits = snd . llvmPointerView
 
 -- | The base part of a pointer.
-ptrBase :: LLVMPtr sym w -> RegValue sym NatType
+ptrBase :: LLVMPtr sym w -> RegValue sym IntegerType
 ptrBase = fst . llvmPointerView
 
 -- | The 'GlobalMap' is a function that maps from (possibly segmented) program
@@ -147,7 +147,7 @@ ptrBase = fst . llvmPointerView
 -- zero region index) that refers to either, a typical workflow in the
 -- 'GlobalMap' function is:
 --
--- 1. Inspect the region index (the @'RegValue' sym 'NatType'@ parameter)
+-- 1. Inspect the region index (the @'RegValue' sym 'IntegerType'@ parameter)
 -- 2. If the region index is zero, it is a bitvector to translate into an
 --    LLVM memory model pointer ('LLVMPtr')
 -- 3. Look up the offset of the pointer from zero (the @'RegValue' sym ('BVType'
@@ -172,7 +172,7 @@ newtype GlobalMap sym mem w =
       forall bak. IsSymBackend sym bak =>
        bak                        {- The symbolic backend -} ->
        GetIntrinsic sym mem       {- The global handle to the memory model -} ->
-       RegValue sym NatType       {- The region index of the pointer being translated -} ->
+       RegValue sym IntegerType   {- The region index of the pointer being translated -} ->
        RegValue sym (BVType w)    {- The offset of the pointer into the region -} ->
        IO (LLVMPtr sym w)
   }
@@ -197,7 +197,7 @@ tryGlobPtr ::
   LLVMPtr sym w ->
   IO (LLVMPtr sym w)
 tryGlobPtr bak mem mapBVAddress val
-  | Just blockId <- asNat (ptrBase val)
+  | Just blockId <- asInteger (ptrBase val)
   , blockId /= 0 = do
       -- If we know that the blockId is concretely not zero, the pointer is
       -- already translated into an LLVM pointer and can be passed through.
@@ -262,12 +262,12 @@ ptrOp k st mvar w x0 y0 =
          x   = regValue x0
          y   = regValue y0
 
-     zero <- natLit sym 0
+     zero <- intLit sym 0
 
-     xBits <- natEq sym (ptrBase x) zero
+     xBits <- intEq sym (ptrBase x) zero
      xPtr <- notPred sym xBits
 
-     yBits <- natEq sym (ptrBase y) zero
+     yBits <- intEq sym (ptrBase y) zero
      yPtr <- notPred sym yBits
 
      a <- k bak mem w xPtr xBits yPtr yBits x y
@@ -304,12 +304,12 @@ ptrOpNR k st mvar w x0 y0 =
          x   = regValue x0
          y   = regValue y0
 
-     zero <- natLit sym 0
+     zero <- intLit sym 0
 
-     xBits <- natEq sym (ptrBase x) zero
+     xBits <- intEq sym (ptrBase x) zero
      xPtr <- notPred sym xBits
 
-     yBits <- natEq sym (ptrBase y) zero
+     yBits <- intEq sym (ptrBase y) zero
      yPtr <- notPred sym yBits
 
      a <- k bak mem w xPtr xBits yPtr yBits x y
@@ -331,12 +331,10 @@ mkUndefinedBV ::
 mkUndefinedBV sym nm w =
   mkUndefined sym (nm ++ "bv" ++ show w ++ "_") (BaseBVRepr w)
 
-mkUndefinedNat ::
-  (IsSymInterface sym) => sym -> String -> IO (RegValue sym NatType)
-mkUndefinedNat sym unm =
-  do let name = "undefined_" ++ unm
-         nm   = safeSymbol name
-     freshNat sym nm
+mkUndefinedInt ::
+  (IsSymInterface sym) => sym -> String -> IO (RegValue sym IntegerType)
+mkUndefinedInt sym nm =
+  mkUndefined sym (nm ++ "int_") BaseIntegerRepr
 
 -- | A fresh boolean variable
 mkUndefinedBool ::
@@ -347,7 +345,7 @@ mkUndefinedBool sym nm =
 mkUndefinedPtr :: (IsSymInterface sym, 1 <= w) =>
   sym -> String -> NatRepr w -> IO (LLVMPtr sym w)
 mkUndefinedPtr sym nm w =
-  do base <- mkUndefinedNat sym ("ptr_base_" ++ nm)
+  do base <- mkUndefinedInt sym ("ptr_base_" ++ nm)
      off  <- mkUndefinedBV sym ("ptr_offset_" ++ nm) w
      return (Mem.LLVMPointer base off)
 
@@ -361,7 +359,7 @@ doPtrToBits ::
   IO (SymBV sym w)
 doPtrToBits sym (Mem.LLVMPointer base off) =
   do undef <- mkUndefinedBV sym "ptr_to_bits" (bvWidth off)
-     notPtr <- natEq sym base =<< natLit sym 0
+     notPtr <- intEq sym base =<< intLit sym 0
      bvIte sym notPtr off undef
 
 -- | Narrow the abstract domain of a pointer's offset by meeting it with the
@@ -553,7 +551,7 @@ doGetGlobal st mvar globs addr =
   withBackend (st^.stateContext) $ \bak -> do
     let sym = backendGetSym bak
     mem <- getMem st mvar
-    regionNum <- natLit sym (fromIntegral (M.addrBase addr))
+    regionNum <- intLit sym (fromIntegral (M.addrBase addr))
     let w = M.addrWidthNatRepr (M.addrWidthRepr addr)
     offset <- bvLit sym w (BV.mkBV w (M.memWordToUnsigned (M.addrOffset addr)))
     ptr <- applyGlobalMap globs bak mem regionNum offset
@@ -733,7 +731,7 @@ doPtrSub = ptrOp $ \bak _mem w xPtr xBits yPtr yBits x y ->
        , ptr_bits ~> endCase =<< ptrSub sym nw x (asBits y)
 
        , ptr_ptr ~>
-           do sameAlloc <- natEq sym (ptrBase x) (ptrBase y)
+           do sameAlloc <- intEq sym (ptrBase x) (ptrBase y)
               r  <- llvmPointer_bv sym =<< bvSub sym (asBits x) (asBits y)
               endCaseCheck sameAlloc "Pointers in different regions" r
        ]
@@ -783,7 +781,7 @@ doPtrUExt st _memVar ptrEntry width = do
 
 isAlignMask :: (IsSymInterface sym) => LLVMPtr sym w -> Maybe Integer
 isAlignMask v =
-  do 0 <- asNat (ptrBase v)
+  do 0 <- asInteger (ptrBase v)
      let off = asBits v
          w   = fromInteger (intValue (bvWidth off))
      k <- BV.asUnsigned <$> asBV off
@@ -797,7 +795,7 @@ baseAlignment ::
   MemImpl sym ->
   Maybe Alignment
 baseAlignment ptr mem = do
-  n <- asNat (ptrBase ptr)
+  n <- asInteger (ptrBase ptr)
   Mem.G.AllocInfo _ _ _ a _ <- Mem.G.possibleAllocInfo n (Mem.G.memAllocs (Mem.memImplHeap mem))
   return a
 
@@ -849,8 +847,9 @@ doPtrAnd = ptrOp $ \bak mem w xPtr xBits yPtr yBits x y ->
         , abv >= exponentToAlignment (fromIntegral amt) = do
         newoff <- bvAndBits sym (asBits x) (asBits y)
         return (Mem.LLVMPointer (ptrBase v) newoff)
-        | Just 0 <- asNat (ptrBase v) = llvmPointer_bv sym =<<
-                                        bvAndBits sym (asBits x) (asBits y)
+        | Just 0 <- asInteger (ptrBase v) =
+            llvmPointer_bv sym =<<
+            bvAndBits sym (asBits x) (asBits y)
 
         | otherwise =
         cases bak (binOpLabel "ptr_align" x y) muxLLVMPtr Nothing
@@ -931,7 +930,7 @@ doPtrLt = ptrOp $ \bak mem w xPtr xBits yPtr yBits x y ->
   do let sym = backendGetSym bak
      both_bits  <- andPred sym xBits yBits
      both_ptrs  <- andPred sym xPtr  yPtr
-     sameRegion <- natEq sym (ptrBase x) (ptrBase y)
+     sameRegion <- intEq sym (ptrBase x) (ptrBase y)
      okP1 <- isValidPtr sym mem w x
      okP2 <- isValidPtr sym mem w y
      ok <- andPred sym sameRegion =<< orPred sym both_bits
@@ -946,7 +945,7 @@ doPtrLeq = ptrOp $ \bak mem w xPtr xBits yPtr yBits x y ->
   do let sym = backendGetSym bak
      both_bits  <- andPred sym xBits yBits
      both_ptrs  <- andPred sym xPtr  yPtr
-     sameRegion <- natEq sym (ptrBase x) (ptrBase y)
+     sameRegion <- intEq sym (ptrBase x) (ptrBase y)
      okP1 <- isValidPtr sym mem w x
      okP2 <- isValidPtr sym mem w y
      ok <- andPred sym sameRegion =<< orPred sym both_bits

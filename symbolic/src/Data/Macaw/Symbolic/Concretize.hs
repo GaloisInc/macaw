@@ -11,6 +11,7 @@ module Data.Macaw.Symbolic.Concretize
   ( resolveLLVMPtr
   , resolveSymBV
   , resolveSymNat
+  , resolveSymInteger
   ) where
 
 import qualified Data.Parameterized.NatRepr as PN
@@ -44,7 +45,7 @@ resolveLLVMPtr ::
   -- ^ The symbolic pointer to concretize
   -> IO (LCLM.LLVMPtr sym w)
 resolveLLVMPtr bak (LCLM.LLVMPointer base off) = do
-  base' <- resolveSymNat bak base
+  base' <- resolveSymInteger bak base
   off' <- resolveSymBV bak (WI.bvWidth off) off
   pure (LCLM.LLVMPointer base' off')
 
@@ -99,6 +100,20 @@ resolveSymNat bak symNat = do
   symInt <- WI.natToInteger sym symNat
   resolvedSymInt <- resolveSymExpr concreteInteger bak symInt
   WI.integerToNat sym resolvedSymInt
+
+-- | Resolve a 'WI.SymInteger' to be concrete if possible.
+resolveSymInteger ::
+     ( LCB.IsSymInterface sym
+     , sym ~ WE.ExprBuilder scope st fs
+     , WPO.OnlineSolver solver
+     )
+  => LCBO.OnlineBackend solver scope st fs
+  -- ^ The symbolic backend
+  -> WI.SymInteger sym
+  -- ^ The symbolic integer to concretize
+  -> IO (WI.SymInteger sym)
+resolveSymInteger bak symInt = do
+  resolveSymExpr concreteInteger bak symInt
 
 -----
 -- Internals

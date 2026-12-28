@@ -747,7 +747,7 @@ concreteUnmutatedGlobalRead ::
   -- ^ The interval map of global memory chunks
   MBC.ByteCache sym ->
   -- ^ Byte cache for creating symbolic expressions on demand
-  WI.SymNat sym ->
+  WI.SymInteger sym ->
   -- ^ The global memory block number
   MSMC.MemoryModelContents ->
   -- ^ How mutable memory is modeled
@@ -764,7 +764,7 @@ concreteUnmutatedGlobalReadWithPopulatedChunks ::
   sym ->
   IM.IntervalMap (MC.MemWord w) (SymbolicMemChunk sym) ->
   MBC.ByteCache sym ->
-  WI.SymNat sym ->
+  WI.SymInteger sym ->
   MSMC.MemoryModelContents ->
   IS.IntervalSet (IMI.Interval (MC.MemWord w)) ->
   MC.MemRepr ty ->
@@ -772,12 +772,12 @@ concreteUnmutatedGlobalReadWithPopulatedChunks ::
   IO (Maybe (CS.RegValue sym (MS.ToCrucibleType ty)))
 concreteUnmutatedGlobalReadWithPopulatedChunks sym imap cache memPtrBlk memContents populatedChunks memRep ptr
   | -- First, check that the pointer being read from is concrete.
-    Just ptrBlkNat <- WI.asNat ptrBlk
+    Just ptrBlkNat <- WI.asInteger ptrBlk
   , Just addrBV    <- WI.asBV ptrOff
 
     -- Next, check that the pointer block is the same as the block of the
     -- pointer backing global memory.
-  , Just memPtrBlkNat <- WI.asNat memPtrBlk
+  , Just memPtrBlkNat <- WI.asInteger memPtrBlk
   , ptrBlkNat == memPtrBlkNat
 
     -- Next, look up the chunks that intersect the read range and try to extract
@@ -813,8 +813,8 @@ lazilyPopulateGlobalMemArr bak mpt memRep ptr state
   | -- We only wish to populate the array backing global memory if we know for
     -- sure that we are reading from the global pointer. If we're reading from a
     -- different pointer, there's no need to bother populating the array.
-    WI.asNat (CLP.llvmPointerBlock (memPtr mpt)) ==
-    WI.asNat (CLP.llvmPointerBlock ptr)
+    WI.asInteger (CLP.llvmPointerBlock (memPtr mpt)) ==
+    WI.asInteger (CLP.llvmPointerBlock ptr)
   = do MSMC.pleatM state tbl $ \st (addr, smc) ->
          if addr `IS.notMember` (st^.chunksL)
              && -- If dealing with a writable region of memory and the
