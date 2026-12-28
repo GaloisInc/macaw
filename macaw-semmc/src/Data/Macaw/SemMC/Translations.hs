@@ -35,16 +35,8 @@ bvconcat :: ( OrdF (ArchReg arch)
          -> NR.NatRepr u
          -> NR.NatRepr w
          -> Generator arch ids s (Expr arch ids (BVType w))
-bvconcat bv1Val bv2Val repV repU repW = do
-  S.LeqProof <- return (S.leqAdd2 (S.leqRefl repU) (S.leqProof (S.knownNat @1) repV))
-  pf1@S.LeqProof <- return (S.leqAdd2 (S.leqRefl repV) (S.leqProof (S.knownNat @1) repU))
-  Refl <- return (S.plusComm repU repV)
-  S.LeqProof <- return (S.leqTrans pf1 (S.leqRefl repW))
-  bv1Ext <- addExpr (AppExpr (UExt bv1Val repW))
-  bv2Ext <- addExpr (AppExpr (UExt bv2Val repW))
-  bv1Shifter <- addExpr (ValueExpr (BVValue repW (NR.intValue repV)))
-  bv1Shf <- addExpr (AppExpr (BVShl repW bv1Ext bv1Shifter))
-  return $ AppExpr (BVOr repW bv1Shf bv2Ext)
+bvconcat bv1Val bv2Val repV repU _repW = do
+  return $ AppExpr (BVConcat repU repV bv1Val bv2Val)
 
 -- | Select @n@ bits from a @w@ bit bitvector starting at index @i@
 --

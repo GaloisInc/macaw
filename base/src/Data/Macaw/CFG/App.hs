@@ -199,6 +199,14 @@ data App (f :: Type -> Kind.Type) (tp :: Type) where
   ----------------------------------------------------------------------
   -- Operations related to concatenating and extending bitvectors.
 
+  -- | Concatenate two bitvectors.
+  BVConcat :: (1 <= u, 1 <= v, 1 <= u + v)
+           => !(NatRepr u)
+           -> !(NatRepr v)
+           -> !(f (BVType u))       -- Most significant bits
+           -> !(f (BVType v))       -- Least significant bits
+           -> App f (BVType (u + v))
+
   -- | Given a @m@-bit bitvector and a natural number @n@ less than @m@, this returns
   -- the bitvector with the @n@ least significant bits.
   Trunc :: (1 <= n, n+1 <= m)
@@ -469,6 +477,7 @@ rendApp a0 = do
     TupleField _ x i -> app "tuple_field" [ Val x, Index (fromInteger (P.indexValue i)) ]
     ExtractElement _ v i -> app "extract_element" [ Val v, Index (fromIntegral i) ]
     InsertElement _ s i v -> app "insert_element" [ Val s, Index (fromIntegral i), Val v ]
+    BVConcat _ _ x y -> app "concat" [ Val x, Val y ]
     Trunc x w -> app "trunc" [ Val x, Width (natValue w) ]
     SExt x w -> app "sext" [ Val x, Width (natValue w) ]
     UExt x w -> app "uext" [ Val x, Width (natValue w) ]
@@ -541,6 +550,7 @@ instance HasRepr (App f) TypeRepr where
       ExtractElement tp _ _ -> tp
       InsertElement tp _ _ _ -> tp
 
+      BVConcat w1 w2 _ _ -> BVTypeRepr (addNat w1 w2)
       Trunc _ w -> BVTypeRepr w
       SExt  _ w -> BVTypeRepr w
       UExt  _ w -> BVTypeRepr w
