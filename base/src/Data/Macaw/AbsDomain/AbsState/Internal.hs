@@ -1466,6 +1466,15 @@ transferApp r a = do
     BVAnd w x y -> bitop (.&.) w (t x) (t y)
     BVOr w x y  -> bitop (.|.) w (t x) (t y)
     BVShl w v s -> bitop (\x1 x2 -> shiftL x1 (fromInteger x2)) w (t v) (t s)
+    BVConcat (u :: NatRepr u) (v :: NatRepr v) x y ->
+      case plusComm u v of
+        Refl ->
+          let w = addNat u v
+              uPos = LeqProof :: LeqProof 1 u
+              vPos = LeqProof :: LeqProof 1 v
+              xExt = withLeqProof (leqAdd2 (leqRefl u) vPos) (uext (t x) w)
+              yExt = withLeqProof (leqAdd2 (leqRefl v) uPos) (uext (t y) w)
+          in bitop (\x1 x2 -> shiftL x1 (fromInteger (intValue v)) .|. x2) w xExt yExt
     _ -> TopV
 
 
