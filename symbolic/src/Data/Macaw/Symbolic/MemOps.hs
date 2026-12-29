@@ -21,6 +21,7 @@ module Data.Macaw.Symbolic.MemOps
   , doPtrEq
   , doPtrLt
   , doPtrLeq
+  , doPtrNot
   , doPtrAnd
   , doPtrXor
   , doPtrTrunc
@@ -669,19 +670,23 @@ doPtrMux c = ptrOp $ \bak _ w xPtr xBits yPtr yBits x y ->
 -- The translation uses the 'LLVMPtr' type for both bitvectors and pointers, as
 -- they are mostly indistinguishable at the machine code level (until they are
 -- actually used as a pointer).  This operation looks a bit complicated because
--- there are four possible cases:
+-- there are five possible cases:
 --
 -- * Adding a pointer to a bitvector
 -- * Adding a bitvector to a pointer
 -- * Adding two bitvectors
+-- * Adding a pointer to a complemented pointer of the same region
 -- * Adding two pointers (not allowed)
 --
 -- Note that the underlying pointer addition primitive from crucible-llvm,
 -- 'ptrAdd', only accepts its operands in one order: pointer and then bitvector.
 -- The cases below rearrange the operands as necessary.
 --
--- The final case, of adding two bitvectors together, is also special cased
--- here.  NOTE that we do not do the tests at symbolic execution time: instead,
+-- The final two cases, where the sum is a bitvector, are combined.
+-- Both are recognized by a sum of region ids being zero, which means
+-- either that both region ids are zero or that the region ids are
+-- complementary.
+-- NOTE that we do not do the tests at symbolic execution time: instead,
 -- we generate a formula that encodes the necessary tests (hence the 'cases'
 -- combinator).
 --
@@ -690,11 +695,13 @@ doPtrMux c = ptrOp $ \bak _ w xPtr xBits yPtr yBits x y ->
 doPtrAdd :: PtrOpNR sym w (LLVMPtr sym w)
 doPtrAdd = ptrOpNR $ \bak _ w xPtr xBits yPtr yBits x y ->
   do let sym = backendGetSym bak
-     both_bits <- andPred sym xBits yBits
+     base_sum <- intAdd sym (ptrBase x) (ptrBase y)
+     zero <- intLit sym 0
+     bases_cancel <- intEq sym base_sum zero
      ptr_bits  <- andPred sym xPtr  yBits
      bits_ptr  <- andPred sym xBits yPtr
      a <- cases bak (binOpLabel "ptr_add" x y) muxLLVMPtr Nothing
-       [ both_bits ~>
+       [ bases_cancel ~>
            endCase =<< llvmPointer_bv sym =<< bvAdd sym (asBits x) (asBits y)
 
        , ptr_bits ~> endCase =<< ptrAdd sym w x (asBits y)
@@ -798,6 +805,24 @@ baseAlignment ptr mem = do
   n <- asInteger (ptrBase ptr)
   Mem.G.AllocInfo _ _ _ a _ <- Mem.G.possibleAllocInfo n (Mem.G.memAllocs (Mem.memImplHeap mem))
   return a
+
+-- | Perform bitwise not on 'LLVMPtr' values.
+doPtrNot ::
+  forall sym s ext rtp blocks r ctx w.
+  IsSymInterface sym =>
+  CrucibleState s sym ext rtp blocks r ctx {- ^ Simulator state   -} ->
+  GlobalVar Mem                            {- ^ Memory model      -} ->
+  M.AddrWidthRepr w                        {- ^ Width of pointer  -} ->
+  RegEntry sym (LLVMPointerType w)         {- ^ Argument          -} ->
+  IO (LLVMPtr sym w, CrucibleState s sym ext rtp blocks r ctx)
+doPtrNot st _mvar w x0 =
+  withBackend (st^.stateContext) $ \bak ->
+  do LeqProof <- return (addrWidthIsPos w)
+     let sym = backendGetSym bak
+     let x = regValue x0
+     base <- intNeg sym (ptrBase x)
+     off <- bvNotBits sym (asBits x)
+     return (Mem.LLVMPointer base off, st)
 
 -- | Perform bitwise and on 'LLVMPtr' values
 --

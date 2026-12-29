@@ -483,6 +483,12 @@ data MacawStmtExtension (arch :: K.Type)
     -> !(f (BVPtr arch))
     -> MacawStmtExtension arch f (BVPtr arch)
 
+  -- | Take the bitwise complement of a pointer or bit-vector.
+  PtrNot
+    :: !(ArchAddrWidthRepr arch)
+    -> !(f (BVPtr arch))
+    -> MacawStmtExtension arch f (BVPtr arch)
+
   -- | And together two items.  Usually these are going to be bit-vectors,
   -- but sometimes we need to support "and"-ing a pointer with a constant,
   -- which happens when trying to align a pointer.
@@ -715,6 +721,7 @@ instance (C.PrettyApp (MacawArchStmtExtension arch),
       PtrTrunc w x   -> sexpr "ptr_trunc" [ viaShow w, f x ]
       PtrUExt w x    -> sexpr "ptr_uext" [ viaShow w, f x ]
 
+      PtrNot _ x     -> sexpr "ptr_not" [ f x ]
       PtrAnd _ x y   -> sexpr "ptr_and" [ f x, f y ]
       PtrXor _ x y   -> sexpr "ptr_xor" [ f x, f y ]
       PtrMux _ c x y -> sexpr "ptr_mux" [ f c, f x, f y ]
@@ -743,6 +750,7 @@ instance C.TypeApp (MacawArchStmtExtension arch)
   appType PtrLt {}            = C.knownRepr
   appType PtrLeq {}           = C.knownRepr
   appType (PtrAdd w _ _)   = MM.LLVMPointerRepr w
+  appType (PtrNot w _)     | LeqProof <- addrWidthIsPos w = MM.LLVMPointerRepr (M.addrWidthNatRepr w)
   appType (PtrAnd w _ _)   | LeqProof <- addrWidthIsPos w = MM.LLVMPointerRepr (M.addrWidthNatRepr w)
   appType (PtrSub w _ _)   | LeqProof <- addrWidthIsPos w = MM.LLVMPointerRepr (M.addrWidthNatRepr w)
   appType (PtrXor w _ _)   | LeqProof <- addrWidthIsPos w = MM.LLVMPointerRepr (M.addrWidthNatRepr w)
@@ -1227,7 +1235,12 @@ appToCrucible app = do
       -- Check to see if result is i_mask
       appAtom (C.BVEq w x_mask i_mask)
 
-    M.BVComplement w x -> appBVAtom w =<< C.BVNot w <$> v2c' w x
+    M.BVComplement w x -> do
+      xv <- v2c x
+      aw <- archAddrWidth
+      case testEquality w (M.addrWidthNatRepr aw) of
+        Just Refl -> evalMacawStmt (PtrNot aw xv)
+        Nothing -> appBVAtom w =<< C.BVNot w <$> toBits w xv
 
     M.BVAnd w x y -> do
       xv <- v2c x
